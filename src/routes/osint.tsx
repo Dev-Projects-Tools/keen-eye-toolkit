@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { downloadText, stamp } from "@/lib/download";
 import { toast } from "sonner";
 import exifr from "exifr";
 import { AppShell } from "@/components/AppShell";
@@ -39,8 +40,11 @@ type Osint = {
   leads?: string[];
   searchTerms?: string[];
   risks?: string[];
-  trail?: Array<{ pass: number; focus: string; finding: string; confidence: number }>;
+  trail?: Step[];
+  clue?: { focus?: string; thought?: string; finding?: string };
 };
+
+type Step = { pass: number; focus: string; thought: string; finding: string; confidence: number };
 
 type ExifRow = { key: string; value: string };
 
@@ -95,6 +99,10 @@ function OsintPage() {
   const [running, setRunning] = useState(false);
   const [dataUrl, setDataUrl] = useState("");
   const [rigorous, setRigorous] = useState(false);
+  const [depth, setDepth] = useState(3);
+  const [steps, setSteps] = useState<Step[]>([]);
+  const [phase, setPhase] = useState("");
+  const stopRef = useRef(false);
 
   async function onFile(file: File | undefined) {
     if (!file || !isImage(file)) {
@@ -117,29 +125,92 @@ function OsintPage() {
     }
   }
 
+  async function callPass(pass: number, previous: Osint | null): Promise<Osint> {
+    const res = await fetch("/api/osint", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        image: dataUrl,
+        exif: exif.map((r) => `${r.key}: ${r.value}`).join("\n"),
+        notes,
+        mode: rigorous ? "rigorous" : "standard",
+        pass,
+        previous,
+      }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return (await res.json()) as Osint;
+  }
+
   async function investigate() {
     if (!dataUrl) return;
+    stopRef.current = false;
     setRunning(true);
     setResult(null);
+    setSteps([]);
     try {
-      const res = await fetch("/api/osint", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          image: dataUrl,
-          exif: exif.map((r) => `${r.key}: ${r.value}`).join("\n"),
-          notes,
-          mode: rigorous ? "rigorous" : "standard",
-        }),
-      });
-      if (!res.ok) throw new Error(await res.text());
-      setResult((await res.json()) as Osint);
-      toast.success("Investigation complete");
+      setPhase("Pass 1 · scanning the whole frame for first clues…");
+      let cur = await callPass(1, null);
+      const trail: Step[] = [];
+      const first: Step = { pass: 1, focus: "Whole frame", thought: cur.summary ?? "", finding: cur.location?.guess ?? "indeterminate", confidence: cur.location?.confidence ?? 0 };
+      trail.push(first);
+      setSteps([...trail]);
+      setResult({ ...cur, trail: [...trail] });
+      if (rigorous) {
+        for (let pass = 2; pass <= depth + 1; pass++) {
+          if (stopRef.current) break;
+          if ((cur.location?.confidence ?? 0) >= 0.85) break;
+          setPhase(`Pass ${pass} of ${depth + 1} · re-examining unexplored clues…`);
+          cur = await callPass(pass, cur);
+          trail.push({
+            pass,
+            focus: cur.clue?.focus ?? "",
+            thought: cur.clue?.thought ?? "",
+            finding: cur.clue?.finding ?? "",
+            confidence: cur.location?.confidence ?? 0,
+          });
+          setSteps([...trail]);
+          setResult({ ...cur, trail: [...trail] });
+        }
+      }
+      toast.success(stopRef.current ? "Investigation stopped" : "Investigation complete");
     } catch (err) {
       toast.error(err instanceof Error ? err.message.slice(0, 120) : "Investigation failed");
     } finally {
       setRunning(false);
+      setPhase("");
     }
+  }
+
+  function exportReport() {
+    if (!result) return;
+    const r = result;
+    const lines = [
+      `LUMEN OSINT REPORT — ${fileName}`,
+      `Generated ${new Date().toISOString()}`,
+      "",
+      `SUMMARY\n${r.summary ?? ""}`,
+      "",
+      `LOCATION: ${r.location?.guess ?? "indeterminate"} (${Math.round((r.location?.confidence ?? 0) * 100)}%)`,
+      `Region: ${r.location?.region ?? ""}  Coordinates: ${r.location?.coordinates ?? ""}`,
+      `Reasoning: ${r.location?.reasoning ?? ""}`,
+      "",
+      "CLUE TRAIL",
+      ...(r.trail ?? []).map((t) => `Pass ${t.pass} [${Math.round(t.confidence * 100)}%] ${t.focus}: ${t.finding}`),
+      "",
+      "OBJECTS",
+      ...(r.objects ?? []).map((o) => `- ${o.label} (${o.confidence}) ${o.note ?? ""}`),
+      "",
+      "TEXT FOUND",
+      ...(r.textFound ?? []).map((t) => `- ${t}`),
+      "",
+      "CONCLUSIONS",
+      ...(r.leads ?? []).map((l) => `- ${l}`),
+      "",
+      "EXIF",
+      ...exif.map((e) => `${e.key}: ${e.value}`),
+    ];
+    downloadText(lines.join("\n"), `lumen-osint-${stamp()}.txt`);
   }
 
   const conf = result?.location?.confidence ?? 0;
@@ -158,6 +229,37 @@ function OsintPage() {
         >
           Rigorous mode {rigorous ? "on" : "off"}
         </button>
+        {rigorous && (
+          <select
+            aria-label="Investigation depth"
+            value={depth}
+            disabled={running}
+            onChange={(e) => setDepth(Number(e.target.value))}
+            className="h-9 rounded-lg border border-edge bg-panel px-2 font-mono text-[11px] text-stone-300"
+          >
+            {[2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>{n} extra passes</option>
+            ))}
+          </select>
+        )}
+        {running && rigorous && (
+          <button
+            type="button"
+            onClick={() => { stopRef.current = true; setPhase("Stopping after this pass…"); }}
+            className="h-9 rounded-lg border border-red-400/40 px-3 font-mono text-[12px] text-red-300 hover:bg-red-400/10"
+          >
+            Stop
+          </button>
+        )}
+        {result && !running && (
+          <button
+            type="button"
+            onClick={exportReport}
+            className="h-9 rounded-lg border border-edge px-3 font-mono text-[12px] text-stone-300 hover:border-cyan/40 hover:text-cyan"
+          >
+            Download report
+          </button>
+        )}
         <button
           disabled={!dataUrl || running}
           onClick={() => void investigate()}
@@ -273,21 +375,27 @@ function OsintPage() {
 
           <div className="space-y-4">
             {running && (
-              <div className="relative overflow-hidden rounded-xl border border-edge bg-panel p-6">
+              <div className="relative overflow-hidden rounded-xl border border-cyan/30 bg-panel p-5">
                 <span className="absolute inset-y-0 left-0 w-1/3 animate-sweep bg-gradient-to-r from-transparent via-cyan/10 to-transparent" />
-                <p className="font-mono text-[11px] text-cyan">running investigation…</p>
+                <div className="flex items-center justify-between font-mono text-[11px] text-cyan">
+                  <span className="flex items-center gap-2"><span className="size-1.5 animate-blip rounded-full bg-cyan" />{phase}</span>
+                  <span className="text-mut">{steps.length}/{rigorous ? depth + 1 : 1}</span>
+                </div>
+                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-edge">
+                  <div
+                    className="h-full bg-gradient-to-r from-cyan to-amber transition-[width] duration-700"
+                    style={{ width: `${Math.max(6, (steps.length / (rigorous ? depth + 1 : 1)) * 100)}%` }}
+                  />
+                </div>
                 <div className="mt-4 space-y-2">
-                  {["reading pixels", "cross-referencing landmarks", "estimating geography", "compiling leads"].map(
-                    (s, i) => (
-                      <div
-                        key={s}
-                        className="animate-rise font-mono text-[10px] text-mut"
-                        style={{ animationDelay: `${i * 300}ms` }}
-                      >
-                        › {s}
-                      </div>
-                    ),
-                  )}
+                  {steps.map((t) => (
+                    <div key={t.pass} className="animate-rise rounded-lg border border-edge bg-raise/50 p-2.5">
+                      <div className="font-mono text-[10px] text-amber">PASS {t.pass} · {t.focus} · {Math.round(t.confidence * 100)}%</div>
+                      {t.thought && <p className="mt-1 text-[12px] italic leading-relaxed text-stone-400">“{t.thought}”</p>}
+                      <p className="mt-1 text-[12px] text-stone-200">→ {t.finding}</p>
+                    </div>
+                  ))}
+                  <div className="font-mono text-[10px] text-mut">› thinking…</div>
                 </div>
               </div>
             )}
@@ -301,7 +409,7 @@ function OsintPage() {
               </div>
             )}
 
-            {result && (
+            {result && !running && (
               <>
                 <div className="animate-rise rounded-xl border border-edge bg-panel p-4">
                   <div className="font-mono text-[11px] uppercase tracking-wide text-amber">
@@ -387,6 +495,7 @@ function OsintPage() {
                         <li key={t.pass} className="text-[12px] leading-relaxed text-stone-300">
                           <span className="font-mono text-[10px] text-amber">PASS {t.pass} · {(t.confidence * 100).toFixed(0)}%</span>{" "}
                           <span className="text-mut">{t.focus}</span> — {t.finding}
+                          {t.thought && <span className="block text-[11px] italic text-mut">“{t.thought}”</span>}
                         </li>
                       ))}
                     </ol>

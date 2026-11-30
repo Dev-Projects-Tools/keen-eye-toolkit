@@ -27,6 +27,9 @@ export const Route = createFileRoute("/api/osint")({
           image: string;
           exif?: string;
           notes?: string;
+          mode?: string;
+          pass?: number;
+          previous?: unknown;
         };
         const { image, exif, notes } = body;
         if (!image) return new Response("Missing image", { status: 400 });
@@ -51,22 +54,17 @@ export const Route = createFileRoute("/api/osint")({
           try { return JSON.parse(cleaned) as Record<string, unknown>; } catch { return { summary: cleaned || "No result returned." }; }
         };
         const base = `Investigate this image.\nEXIF metadata:\n${exif || "none available"}\n\nAnalyst notes: ${notes || "none"}`;
+        const prev = body.previous;
+        const pass = Math.min(Math.max(Number(body.pass) || 1, 1), 6);
         let parsed: Record<string, unknown>;
         try {
-          parsed = await ask(base, SYSTEM);
-          if (mode === "rigorous") {
-            const trail: Array<{ pass: number; focus: string; finding: string; confidence: number }> = [];
-            for (let pass = 2; pass <= 4; pass++) {
-              const conf = Number((parsed["location"] as { confidence?: number } | undefined)?.confidence ?? 0);
-              if (conf >= 0.85) break;
-              parsed = await ask(
-                `${base}\n\nPrevious findings (pass ${pass - 1}):\n${JSON.stringify(parsed)}\n\nRIGOROUS PASS ${pass}: You are not allowed to tell the analyst to search anything. Do the work yourself. Re-examine the image zone by zone (corners, background, ground, sky, reflections, small text, plates, signage, power poles, road markings, vegetation, architecture, shadows/sun angle). Use your own world knowledge to cross-reference every clue and narrow the location as far as possible. Return the same JSON shape, refined, plus "clue": {"focus": "what you examined this pass", "finding": "what it revealed"}. In "leads" write conclusions you reached, not instructions.`,
-                SYSTEM,
-              );
-              const c = (parsed["clue"] as { focus?: string; finding?: string } | undefined) ?? {};
-              trail.push({ pass, focus: c.focus ?? "", finding: c.finding ?? "", confidence: Number((parsed["location"] as { confidence?: number } | undefined)?.confidence ?? 0) });
-            }
-            parsed["trail"] = trail;
+          if (mode === "rigorous" && prev && pass > 1) {
+            parsed = await ask(
+              `${base}\n\nPrevious findings (pass ${pass - 1}):\n${JSON.stringify(prev).slice(0, 6000)}\n\nRIGOROUS PASS ${pass}: Never tell the analyst to search anything. Do the work yourself. Pick ONE zone or clue type not yet examined (corners, background, ground, sky, reflections, small text, plates, signage, poles, road markings, vegetation, architecture, shadows/sun angle). Cross-reference it with your own world knowledge to narrow the location. Return the same JSON shape, refined, plus "clue": {"focus": "what you examined this pass", "thought": "1-2 sentences of your reasoning right now", "finding": "what it revealed"}. In "leads" write conclusions reached, not instructions.`,
+              SYSTEM,
+            );
+          } else {
+            parsed = await ask(base, SYSTEM);
           }
         } catch (e) {
           if (e instanceof Response) return e;
