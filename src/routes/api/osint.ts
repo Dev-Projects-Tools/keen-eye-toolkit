@@ -23,53 +23,54 @@ export const Route = createFileRoute("/api/osint")({
         const key = process.env["LOVABLE_API_KEY"];
         if (!key) return new Response("Missing LOVABLE_API_KEY", { status: 500 });
 
-        const { image, exif, notes } = (await request.json()) as {
+        const body = (await request.json()) as {
           image: string;
           exif?: string;
           notes?: string;
         };
+        const { image, exif, notes } = body;
         if (!image) return new Response("Missing image", { status: 400 });
 
-        const upstream = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${key}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model: "google/gemini-3.8-flash",
-            messages: [
-              { role: "system", content: SYSTEM },
-              {
-                role: "user",
-                content: [
-                  {
-                    type: "text",
-                    text: `Investigate this image.\nEXIF metadata:\n${exif || "none available"}\n\nAnalyst notes: ${notes || "none"}`,
-                  },
-                  { type: "image_url", image_url: { url: image } },
-                ],
-              },
-            ],
-          }),
-        });
-
-        if (!upstream.ok) {
-          const text = await upstream.text();
-          return new Response(text || "Investigation failed", { status: upstream.status });
-        }
-
-        const json = (await upstream.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
+        const mode = (body as { mode?: string }).mode === "rigorous" ? "rigorous" : "standard";
+        const ask = async (text: string, sys: string) => {
+          const up = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: "google/gemini-3.8-flash",
+              messages: [
+                { role: "system", content: sys },
+                { role: "user", content: [{ type: "text", text }, { type: "image_url", image_url: { url: image } }] },
+              ],
+            }),
+          });
+          if (!up.ok) throw new Response((await up.text()) || "Investigation failed", { status: up.status });
+          const j = (await up.json()) as { choices?: Array<{ message?: { content?: string } }> };
+          const raw = j.choices?.[0]?.message?.content ?? "";
+          const cleaned = raw.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+          try { return JSON.parse(cleaned) as Record<string, unknown>; } catch { return { summary: cleaned || "No result returned." }; }
         };
-        const raw = json.choices?.[0]?.message?.content ?? "";
-        const cleaned = raw.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
-
-        let parsed: unknown;
+        const base = `Investigate this image.\nEXIF metadata:\n${exif || "none available"}\n\nAnalyst notes: ${notes || "none"}`;
+        let parsed: Record<string, unknown>;
         try {
-          parsed = JSON.parse(cleaned);
-        } catch {
-          parsed = { summary: cleaned || "No result returned." };
+          parsed = await ask(base, SYSTEM);
+          if (mode === "rigorous") {
+            const trail: Array<{ pass: number; focus: string; finding: string; confidence: number }> = [];
+            for (let pass = 2; pass <= 4; pass++) {
+              const conf = Number((parsed["location"] as { confidence?: number } | undefined)?.confidence ?? 0);
+              if (conf >= 0.85) break;
+              parsed = await ask(
+                `${base}\n\nPrevious findings (pass ${pass - 1}):\n${JSON.stringify(parsed)}\n\nRIGOROUS PASS ${pass}: You are not allowed to tell the analyst to search anything. Do the work yourself. Re-examine the image zone by zone (corners, background, ground, sky, reflections, small text, plates, signage, power poles, road markings, vegetation, architecture, shadows/sun angle). Use your own world knowledge to cross-reference every clue and narrow the location as far as possible. Return the same JSON shape, refined, plus "clue": {"focus": "what you examined this pass", "finding": "what it revealed"}. In "leads" write conclusions you reached, not instructions.`,
+                SYSTEM,
+              );
+              const c = (parsed["clue"] as { focus?: string; finding?: string } | undefined) ?? {};
+              trail.push({ pass, focus: c.focus ?? "", finding: c.finding ?? "", confidence: Number((parsed["location"] as { confidence?: number } | undefined)?.confidence ?? 0) });
+            }
+            parsed["trail"] = trail;
+          }
+        } catch (e) {
+          if (e instanceof Response) return e;
+          throw e;
         }
 
         return new Response(JSON.stringify(parsed), {

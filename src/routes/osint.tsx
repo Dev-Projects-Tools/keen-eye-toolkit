@@ -39,6 +39,7 @@ type Osint = {
   leads?: string[];
   searchTerms?: string[];
   risks?: string[];
+  trail?: Array<{ pass: number; focus: string; finding: string; confidence: number }>;
 };
 
 type ExifRow = { key: string; value: string };
@@ -93,6 +94,7 @@ function OsintPage() {
   const [result, setResult] = useState<Osint | null>(null);
   const [running, setRunning] = useState(false);
   const [dataUrl, setDataUrl] = useState("");
+  const [rigorous, setRigorous] = useState(false);
 
   async function onFile(file: File | undefined) {
     if (!file || !isImage(file)) {
@@ -127,6 +129,7 @@ function OsintPage() {
           image: dataUrl,
           exif: exif.map((r) => `${r.key}: ${r.value}`).join("\n"),
           notes,
+          mode: rigorous ? "rigorous" : "standard",
         }),
       });
       if (!res.ok) throw new Error(await res.text());
@@ -146,13 +149,23 @@ function OsintPage() {
       title="OSINT"
       breadcrumb="/ lumen.fo / osint"
       action={
+        <>
+        <button
+          type="button"
+          aria-pressed={rigorous}
+          onClick={() => setRigorous((v) => !v)}
+          className={`h-9 rounded-lg border px-3 font-mono text-[12px] transition-colors ${rigorous ? "border-cyan/50 bg-cyan/15 text-cyan" : "border-edge text-mut hover:text-stone-200"}`}
+        >
+          Rigorous mode {rigorous ? "on" : "off"}
+        </button>
         <button
           disabled={!dataUrl || running}
           onClick={() => void investigate()}
           className="h-9 rounded-lg bg-amber px-3 font-mono text-[12px] font-medium text-ink transition-transform hover:scale-[1.03] active:scale-95 disabled:opacity-40 disabled:hover:scale-100"
         >
-          {running ? "Investigating…" : "Run investigation"}
+          {running ? (rigorous ? "Digging deeper…" : "Investigating…") : "Run investigation"}
         </button>
+        </>
       }
     >
       <div className="space-y-4">
@@ -364,6 +377,22 @@ function OsintPage() {
                   </div>
                 </div>
 
+                {result.trail && result.trail.length > 0 && (
+                  <div className="animate-rise rounded-xl border border-cyan/30 bg-panel p-4">
+                    <span className="font-mono text-[11px] uppercase tracking-wide text-cyan">
+                      Rigorous clue trail
+                    </span>
+                    <ol className="mt-3 space-y-2">
+                      {result.trail.map((t) => (
+                        <li key={t.pass} className="text-[12px] leading-relaxed text-stone-300">
+                          <span className="font-mono text-[10px] text-amber">PASS {t.pass} · {(t.confidence * 100).toFixed(0)}%</span>{" "}
+                          <span className="text-mut">{t.focus}</span> — {t.finding}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+
                 {result.objects && result.objects.length > 0 && (
                   <div className="animate-rise rounded-xl border border-edge bg-panel p-4 [animation-delay:160ms]">
                     <span className="font-mono text-[11px] uppercase tracking-wide text-cyan">
@@ -407,7 +436,7 @@ function OsintPage() {
                   {result.searchTerms && result.searchTerms.length > 0 && (
                     <div className="animate-rise rounded-xl border border-edge bg-panel p-4 [animation-delay:240ms]">
                       <span className="font-mono text-[11px] uppercase tracking-wide text-cyan">
-                        Suggested web searches
+                        Search angles covered
                       </span>
                       <div className="mt-3 flex flex-wrap gap-1.5">
                         {result.searchTerms.map((t) => (
