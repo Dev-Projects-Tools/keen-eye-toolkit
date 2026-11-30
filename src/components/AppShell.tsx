@@ -1,12 +1,13 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { LayoutGrid, ScanSearch, Radar, Scissors, Feather, Home } from "lucide-react";
+import { LayoutGrid, ScanSearch, Radar, Scissors, Feather, Home, FlaskConical } from "lucide-react";
 
 const NAV = [
   { to: "/", label: "Home", sub: "Landing", Icon: Home },
   { to: "/workspace", label: "Workspace", sub: "Overview", Icon: LayoutGrid },
   { to: "/analyzer", label: "Analyzer", sub: "Batch describe", Icon: ScanSearch },
   { to: "/osint", label: "OSINT", sub: "Metadata + geo", Icon: Radar },
+  { to: "/lab", label: "Forensic Lab", sub: "4 instant tools", Icon: FlaskConical },
   { to: "/editor", label: "Editor", sub: "Crop / annotate", Icon: Scissors },
   { to: "/credits", label: "Credits", sub: "Team", Icon: Feather },
 ] as const;

@@ -14,6 +14,7 @@ import { Route as AnalyzerRouteImport } from './routes/analyzer'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as CreditsRouteImport } from './routes/credits'
 import { Route as EditorRouteImport } from './routes/editor'
+import { Route as LabRouteImport } from './routes/lab'
 import { Route as OsintRouteImport } from './routes/osint'
 import { Route as WorkspaceRouteImport } from './routes/workspace'
 import { Route as ApiAnalyzeRouteImport } from './routes/api/analyze'
@@ -44,6 +45,11 @@ const EditorRoute = EditorRouteImport.update({
   path: '/editor',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LabRoute = LabRouteImport.update({
+  id: '/lab',
+  path: '/lab',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OsintRoute = OsintRouteImport.update({
   id: '/osint',
   path: '/osint',
@@ -71,6 +77,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/credits': typeof CreditsRoute
   '/editor': typeof EditorRoute
+  '/lab': typeof LabRoute
   '/osint': typeof OsintRoute
   '/workspace': typeof WorkspaceRoute
   '/api/analyze': typeof ApiAnalyzeRoute
@@ -82,6 +89,7 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/credits': typeof CreditsRoute
   '/editor': typeof EditorRoute
+  '/lab': typeof LabRoute
   '/osint': typeof OsintRoute
   '/workspace': typeof WorkspaceRoute
   '/api/analyze': typeof ApiAnalyzeRoute
@@ -94,6 +102,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/credits': typeof CreditsRoute
   '/editor': typeof EditorRoute
+  '/lab': typeof LabRoute
   '/osint': typeof OsintRoute
   '/workspace': typeof WorkspaceRoute
   '/api/analyze': typeof ApiAnalyzeRoute
@@ -107,6 +116,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/credits'
     | '/editor'
+    | '/lab'
     | '/osint'
     | '/workspace'
     | '/api/analyze'
@@ -118,6 +128,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/credits'
     | '/editor'
+    | '/lab'
     | '/osint'
     | '/workspace'
     | '/api/analyze'
@@ -129,6 +140,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/credits'
     | '/editor'
+    | '/lab'
     | '/osint'
     | '/workspace'
     | '/api/analyze'
@@ -141,6 +153,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   CreditsRoute: typeof CreditsRoute
   EditorRoute: typeof EditorRoute
+  LabRoute: typeof LabRoute
   OsintRoute: typeof OsintRoute
   WorkspaceRoute: typeof WorkspaceRoute
   ApiAnalyzeRoute: typeof ApiAnalyzeRoute
@@ -184,6 +197,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EditorRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lab': {
+      id: '/lab'
+      path: '/lab'
+      fullPath: '/lab'
+      preLoaderRoute: typeof LabRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/osint': {
       id: '/osint'
       path: '/osint'
@@ -221,6 +241,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   CreditsRoute: CreditsRoute,
   EditorRoute: EditorRoute,
+  LabRoute: LabRoute,
   OsintRoute: OsintRoute,
   WorkspaceRoute: WorkspaceRoute,
   ApiAnalyzeRoute: ApiAnalyzeRoute,
