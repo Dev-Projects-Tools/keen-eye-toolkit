@@ -1,8 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import { toast } from "sonner";
 import { ShieldOff, Palette, SplitSquareHorizontal, Fingerprint } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { Button } from "@/components/ui/button";
 import { downloadBlob, stamp } from "@/lib/download";
 import { isImage } from "@/lib/images";
 
@@ -11,6 +12,10 @@ export const Route = createFileRoute("/lab")({
     meta: [
       { title: "Forensic Lab — LUMEN forensic" },
       { name: "description", content: "Instant in-browser photo tools: tamper detection, metadata scrubbing, palette extraction and before/after compare." },
+      { property: "og:title", content: "Forensic Lab — LUMEN forensic" },
+      { property: "og:description", content: "Four no-cost, browser-based photo tools for tamper clues, metadata privacy, colour analysis and image comparison." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: LabPage,
@@ -27,9 +32,10 @@ type ToolId = (typeof TOOLS)[number]["id"];
 function loadImg(file: File): Promise<HTMLImageElement> {
   return new Promise((res, rej) => {
     const img = new Image();
-    img.onload = () => res(img);
-    img.onerror = () => rej(new Error("Could not read image"));
-    img.src = URL.createObjectURL(file);
+    const url = URL.createObjectURL(file);
+    img.onload = () => { URL.revokeObjectURL(url); res(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("Could not read image")); };
+    img.src = url;
   });
 }
 
@@ -38,7 +44,9 @@ function toCanvas(img: HTMLImageElement, max = 1600) {
   const c = document.createElement("canvas");
   c.width = Math.round(img.naturalWidth * scale);
   c.height = Math.round(img.naturalHeight * scale);
-  c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+  const ctx = c.getContext("2d");
+  if (!ctx) throw new Error("This browser could not open the image canvas");
+  ctx.drawImage(img, 0, 0, c.width, c.height);
   return c;
 }
 
@@ -48,10 +56,10 @@ function track(e: MouseEvent<HTMLElement>) {
   e.currentTarget.style.setProperty("--my", `${e.clientY - r.top}px`);
 }
 
-function Drop({ label, onFile }: { label: string; onFile: (f: File) => void }) {
+function Drop({ label, onFile }: { label: string; onFile: (f: File) => void | Promise<void> }) {
   return (
     <label className="relative grid h-40 cursor-pointer place-items-center overflow-hidden rounded-xl border border-dashed border-edge bg-raise/40 transition-colors hover:border-cyan/50">
-      <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f && isImage(f)) onFile(f); else if (f) toast.error("Pick a JPG, PNG or WEBP"); }} />
+      <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f && isImage(f)) void Promise.resolve(onFile(f)).catch((error: unknown) => toast.error(error instanceof Error ? error.message : "Could not process this image")); else if (f) toast.error("Pick a JPG, PNG or WEBP"); }} />
       <span className="absolute inset-x-0 h-px animate-scan bg-gradient-to-r from-transparent via-cyan/70 to-transparent" />
       <span className="font-mono text-[11px] text-cyan">{label}</span>
     </label>
@@ -71,19 +79,22 @@ function Ela() {
     setOrig(c.toDataURL());
     const re = await loadImg(new File([await (await fetch(c.toDataURL("image/jpeg", 0.9))).blob()], "r.jpg"));
     const c2 = toCanvas(re, 1200);
-    const a = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
-    const b = c2.getContext("2d")!.getImageData(0, 0, c.width, c.height);
+    const ctx = c.getContext("2d");
+    const compareCtx = c2.getContext("2d");
+    if (!ctx || !compareCtx) throw new Error("This browser could not compare the image pixels");
+    const a = ctx.getImageData(0, 0, c.width, c.height);
+    const b = compareCtx.getImageData(0, 0, c.width, c.height);
     let hot = 0;
     for (let i = 0; i < a.data.length; i += 4) {
       let m = 0;
       for (let k = 0; k < 3; k++) {
-        const d = Math.min(255, Math.abs(a.data[i + k]! - b.data[i + k]!) * g);
+        const d = Math.min(255, Math.abs((a.data[i + k] ?? 0) - (b.data[i + k] ?? 0)) * g);
         a.data[i + k] = d;
         m = Math.max(m, d);
       }
       if (m > 200) hot++;
     }
-    c.getContext("2d")!.putImageData(a, 0, 0);
+    ctx.putImageData(a, 0, 0);
     setMap(c.toDataURL());
     setScore(hot / (a.data.length / 4));
   }
@@ -104,7 +115,7 @@ function Ela() {
                 {score > 0.04 ? "⚠ uneven hotspots — inspect closely" : "✓ fairly uniform"} · {(score * 100).toFixed(2)}% hot pixels
               </span>
             )}
-            <button onClick={() => { setOrig(""); setMap(""); setScore(null); }} className="ml-auto text-mut hover:text-cyan">reset</button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => { setOrig(""); setMap(""); setScore(null); }} className="ml-auto font-mono text-[10px] text-mut hover:text-cyan">reset</Button>
           </div>
         </>
       )}
@@ -116,8 +127,8 @@ function Scrub() {
   const [info, setInfo] = useState<{ name: string; before: number; after: number } | null>(null);
   async function run(f: File) {
     const c = toCanvas(await loadImg(f), 8000);
-    c.toBlob((blob) => {
-      if (!blob) return toast.error("Could not export");
+      c.toBlob((blob) => {
+      if (!blob) { toast.error("Could not export"); return; }
       downloadBlob(blob, `clean-${stamp()}.jpg`);
       setInfo({ name: f.name, before: f.size, after: blob.size });
       toast.success("Clean copy downloaded");
@@ -143,12 +154,14 @@ function PaletteTool() {
     const img = await loadImg(f);
     setSrc(img.src);
     const c = toCanvas(img, 120);
-    const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+    const ctx = c.getContext("2d");
+    if (!ctx) throw new Error("This browser could not read image colours");
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
     const buckets = new Map<string, { r: number; g: number; b: number; n: number }>();
     for (let i = 0; i < d.length; i += 4) {
       const key = `${d[i]! >> 5}-${d[i + 1]! >> 5}-${d[i + 2]! >> 5}`;
       const bk = buckets.get(key) ?? { r: 0, g: 0, b: 0, n: 0 };
-      bk.r += d[i]!; bk.g += d[i + 1]!; bk.b += d[i + 2]!; bk.n++;
+      bk.r += d[i] ?? 0; bk.g += d[i + 1] ?? 0; bk.b += d[i + 2] ?? 0; bk.n++;
       buckets.set(key, bk);
     }
     const total = d.length / 4;
@@ -162,13 +175,13 @@ function PaletteTool() {
         {src ? <img src={src} alt="Source" className="w-full rounded-lg border border-edge" /> : <Drop label="DROP IMAGE" onFile={(f) => void run(f)} />}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {cols.map((c, i) => (
-            <button key={c.hex + i} onClick={() => { void navigator.clipboard.writeText(c.hex); toast.success(`Copied ${c.hex}`); }}
-              className="animate-rise overflow-hidden rounded-lg border border-edge text-left transition-transform hover:scale-105" style={{ animationDelay: `${i * 60}ms` }}>
+            <Button type="button" variant="outline" key={c.hex + i} onClick={() => { void navigator.clipboard.writeText(c.hex); toast.success(`Copied ${c.hex}`); }}
+              className="animate-rise h-auto overflow-hidden rounded-lg border-edge p-0 text-left transition-transform hover:scale-105" style={{ animationDelay: `${i * 60}ms` }}>
               <div className="h-16" style={{ background: c.hex }} />
               <div className="bg-raise px-2 py-1.5 font-mono text-[10px] text-stone-300">{c.hex} · {(c.pct * 100).toFixed(1)}%</div>
-            </button>
+            </Button>
           ))}
-          {src && <button onClick={() => { setSrc(""); setCols([]); }} className="font-mono text-[10px] text-mut hover:text-cyan">reset</button>}
+          {src && <Button type="button" variant="ghost" size="sm" onClick={() => { setSrc(""); setCols([]); }} className="font-mono text-[10px] text-mut hover:text-cyan">reset</Button>}
         </div>
       </div>
     </div>
@@ -196,7 +209,7 @@ function Compare() {
           </div>
           <div className="flex items-center gap-3 font-mono text-[11px] text-mut">
             before <input type="range" min={0} max={100} value={pos} onChange={(e) => setPos(Number(e.target.value))} className="flex-1 accent-[var(--cyan)]" /> after
-            <button onClick={() => { setA(""); setB(""); }} className="hover:text-cyan">reset</button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => { setA(""); setB(""); }} className="font-mono text-[10px] text-mut hover:text-cyan">reset</Button>
           </div>
         </>
       )}
@@ -206,8 +219,8 @@ function Compare() {
 
 function LabPage() {
   const [tool, setTool] = useState<ToolId>("ela");
-  useEffect(() => { window.scrollTo({ top: 0 }); }, [tool]);
-  const cur = TOOLS.find((t) => t.id === tool)!;
+  const cur = TOOLS.find((t) => t.id === tool);
+  if (!cur) return null;
   return (
     <AppShell title="Forensic Lab" breadcrumb="/ lumen.fo / lab">
       <div className="space-y-5">
@@ -217,15 +230,15 @@ function LabPage() {
           </h1>
           <p className="mt-1 font-mono text-[11px] text-mut">instant tools · run entirely in your browser · zero AI cost</p>
         </div>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div role="group" aria-label="Forensic tools" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {TOOLS.map(({ id, name, sub, Icon }, i) => (
-            <button key={id} onMouseMove={track} onClick={() => setTool(id)}
-              className={`spot-card animate-rise rounded-xl border bg-panel p-4 text-left ${tool === id ? "border-cyan/50 ring-1 ring-cyan/30" : "border-edge"}`}
+            <Button type="button" aria-pressed={tool === id} key={id} onMouseMove={track} onClick={() => setTool(id)} variant="outline"
+              className={`spot-card h-auto min-w-0 animate-rise flex-col items-start whitespace-normal rounded-xl border bg-panel p-4 text-left ${tool === id ? "border-cyan/50 ring-1 ring-cyan/30" : "border-edge"}`}
               style={{ animationDelay: `${i * 70}ms` }}>
               <Icon className={`size-5 ${tool === id ? "text-cyan" : "text-amber"}`} strokeWidth={1.75} />
               <div className="mt-3 font-display text-[14px] font-semibold text-stone-100">{name}</div>
               <div className="font-mono text-[10px] text-mut">{sub}</div>
-            </button>
+            </Button>
           ))}
         </div>
         <div key={tool} className="page-enter rounded-2xl border border-edge bg-panel/80 p-5 backdrop-blur">

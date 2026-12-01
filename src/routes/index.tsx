@@ -1,9 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, ScanSearch, Radar, Scissors, LogOut } from "lucide-react";
+import { ArrowRight, ScanSearch, Radar, Scissors, LogOut, FlaskConical } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import aerial from "@/assets/frame-aerial.jpg";
 import terminal from "@/assets/frame-terminal.jpg";
 import river from "@/assets/frame-river.jpg";
+import container from "@/assets/frame-container.jpg";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -18,8 +19,10 @@ export const Route = createFileRoute("/")({
       {
         property: "og:description",
         content:
-          "Batch AI photo descriptions, plain-language search, EXIF and geolocation OSINT, plus an in-browser editor.",
+          "Batch AI photo descriptions, hands-on OSINT, four browser-based forensic tools, and an in-browser editor.",
       },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: Landing,
@@ -29,6 +32,7 @@ const NAV = [
   { to: "/workspace", label: "Workspace" },
   { to: "/analyzer", label: "Analyzer" },
   { to: "/osint", label: "OSINT" },
+  { to: "/lab", label: "Forensic Lab" },
   { to: "/credits", label: "Credits" },
 ] as const;
 
@@ -60,6 +64,13 @@ const TOOLS = [
     title: "Photo Editor",
     body: "Crop, rotate, tune filters and drop annotations, then export a clean PNG — all without leaving the page.",
     img: river,
+  },
+  {
+    to: "/lab",
+    Icon: FlaskConical,
+    title: "Forensic Lab",
+    body: "Check image compression for tamper clues, scrub hidden GPS data, pull a colour palette, and compare two versions — free in your browser.",
+    img: container,
   },
 ] as const;
 
@@ -172,7 +183,7 @@ function Landing() {
         </section>
 
         <section className="mx-auto w-full max-w-[1100px] px-4 pb-24">
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             {TOOLS.map(({ to, Icon, title, body, img }) => (
               <Link
                 key={to}
