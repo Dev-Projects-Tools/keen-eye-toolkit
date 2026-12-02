@@ -1,15 +1,23 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { LayoutGrid, ScanSearch, Radar, Scissors, Feather, Home, FlaskConical } from "lucide-react";
+import {
+  LayoutGrid,
+  ScanSearch,
+  Radar,
+  Scissors,
+  Feather,
+  Home,
+  FlaskConical,
+} from "lucide-react";
 
 const NAV = [
-  { to: "/", label: "Home", sub: "Landing", Icon: Home },
-  { to: "/workspace", label: "Workspace", sub: "Overview", Icon: LayoutGrid },
-  { to: "/analyzer", label: "Analyzer", sub: "Batch describe", Icon: ScanSearch },
-  { to: "/osint", label: "OSINT", sub: "Metadata + geo", Icon: Radar },
-  { to: "/lab", label: "Forensic Lab", sub: "4 instant tools", Icon: FlaskConical },
-  { to: "/editor", label: "Editor", sub: "Crop / annotate", Icon: Scissors },
-  { to: "/credits", label: "Credits", sub: "Team", Icon: Feather },
+  { to: "/", label: "Home", sub: "Start here", Icon: Home },
+  { to: "/workspace", label: "Workspace", sub: "Case overview", Icon: LayoutGrid },
+  { to: "/analyzer", label: "Analyzer", sub: "Search a photo set", Icon: ScanSearch },
+  { to: "/osint", label: "Photos OSINT", sub: "Investigate a frame", Icon: Radar },
+  { to: "/lab", label: "Forensic Lab", sub: "7 local image checks", Icon: FlaskConical },
+  { to: "/editor", label: "Editor", sub: "Crop and annotate", Icon: Scissors },
+  { to: "/credits", label: "Credits", sub: "Project team", Icon: Feather },
 ] as const;
 
 export function AppShell({
@@ -26,20 +34,20 @@ export function AppShell({
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   return (
-    <div className="relative flex min-h-screen bg-ink text-stone-200 app-bg">
-      <aside className="sticky top-0 z-20 flex h-screen w-[68px] shrink-0 flex-col border-r border-edge/70 bg-panel/70 backdrop-blur-xl lg:w-60">
-        <div className="flex h-16 items-center gap-3 px-4 lg:px-5">
-          <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-amber/15 font-mono text-sm text-amber ring-1 ring-amber/25 glow-amber">
+    <div className="app-bg relative flex min-h-screen text-stone-200">
+      <aside className="sticky top-0 z-20 hidden h-screen w-64 shrink-0 flex-col border-r border-edge/70 bg-panel/85 backdrop-blur-xl lg:flex">
+        <Link to="/" className="flex h-[76px] items-center gap-3 px-5" aria-label="LUMEN forensic home">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-amber/15 font-mono text-base text-amber ring-1 ring-amber/25">
             ◈
-          </div>
-          <span className="hidden font-display text-[15px] font-semibold tracking-tight text-stone-50 lg:block">
-            LUMEN<span className="text-mut">/forensic</span>
           </span>
-        </div>
+          <span className="font-display text-[15px] font-semibold text-stone-50">
+            LUMEN<span className="text-mut"> / forensic</span>
+          </span>
+        </Link>
 
-        <div className="mx-3 h-px bg-edge/70 lg:mx-4" />
-
-        <nav className="flex flex-col gap-1.5 p-3">
+        <div className="mx-5 h-px bg-edge/80" />
+        <div className="px-5 pb-2 pt-5 font-mono text-[9px] uppercase text-mut">Photo workspace</div>
+        <nav aria-label="Main navigation" className="flex flex-col gap-1 px-3">
           {NAV.map(({ to, label, sub, Icon }) => {
             const active = pathname === to;
             return (
@@ -48,74 +56,78 @@ export function AppShell({
                 to={to}
                 preload="intent"
                 title={label}
+                aria-current={active ? "page" : undefined}
                 className={[
-                  "nav-item group relative flex items-center gap-3 rounded-xl px-3 py-2.5",
+                  "nav-item group relative flex min-h-[52px] items-center gap-3 rounded-lg px-3 py-2.5",
                   active
-                    ? "bg-raise text-amber ring-1 ring-amber/25"
-                    : "text-mut hover:bg-raise/70 hover:text-stone-100",
+                    ? "bg-cyan/10 text-cyan ring-1 ring-cyan/20"
+                    : "text-mut hover:bg-raise hover:text-stone-100",
                 ].join(" ")}
               >
-                <span
-                  className={[
-                    "absolute left-0 top-1/2 w-[3px] -translate-y-1/2 rounded-full bg-amber transition-all duration-300",
-                    active ? "h-6 opacity-100" : "h-0 opacity-0",
-                  ].join(" ")}
-                />
-                <Icon
-                  className="size-[18px] shrink-0 transition-transform duration-300 group-hover:scale-110"
-                  strokeWidth={1.75}
-                />
-                <span className="hidden min-w-0 flex-col leading-tight lg:flex">
-                  <span className="font-display text-[13px] font-medium tracking-tight">
-                    {label}
-                  </span>
-                  {sub && <span className="truncate text-[10px] text-mut">{sub}</span>}
+                <Icon className="size-[18px] shrink-0 transition-transform duration-200 group-hover:scale-105" strokeWidth={1.75} />
+                <span className="flex min-w-0 flex-col leading-tight">
+                  <span className="font-display text-[13px] font-medium">{label}</span>
+                  <span className="truncate text-[10px] text-mut">{sub}</span>
                 </span>
               </Link>
             );
           })}
         </nav>
 
-        <div className="mt-auto p-3">
-          <div className="hidden rounded-xl border border-edge/70 bg-raise/50 p-3 lg:block">
-            <div className="flex items-center justify-between font-mono text-[10px] text-mut">
-              <span>ENGINE</span>
-              <span className="flex items-center gap-1.5 text-cyan">
-                <span className="size-1.5 animate-blip rounded-full bg-cyan" />
-                online
-              </span>
+        <div className="mt-auto p-4">
+          <div className="rounded-lg border border-edge bg-raise/60 p-3">
+            <div className="flex items-center gap-2 font-mono text-[10px] uppercase text-cyan">
+              <span className="size-1.5 rounded-full bg-cyan" />
+              Local image checks
             </div>
-            <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-edge">
-              <div className="h-full w-3/4 rounded-full bg-gradient-to-r from-cyan to-amber" />
-            </div>
-            <div className="mt-2 font-mono text-[10px] text-mut">Plan · Investigator</div>
+            <p className="mt-2 text-[11px] leading-relaxed text-mut">
+              Forensic Lab checks run on your device. Your selected image stays local.
+            </p>
           </div>
-          <div className="mt-3 flex items-center gap-2.5 px-1">
-            <div className="grid size-7 shrink-0 place-items-center rounded-full bg-amber/20 font-mono text-[10px] text-amber ring-1 ring-amber/25">
-              DR
-            </div>
-            <span className="hidden truncate font-mono text-[10px] text-mut lg:block">
-              analyst session
+          <div className="mt-4 flex items-center gap-2.5 px-1">
+            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-amber/15 font-mono text-[10px] text-amber ring-1 ring-amber/20">
+              ◈
             </span>
+            <span className="font-mono text-[10px] text-mut">LUMEN / field desk</span>
           </div>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-3 border-b border-edge/70 bg-ink/70 px-4 backdrop-blur-xl md:px-6">
+        <header className="sticky top-0 z-20 flex min-h-16 shrink-0 items-center gap-3 border-b border-edge/70 bg-ink/90 px-4 backdrop-blur-xl md:px-6">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-amber/15 font-mono text-sm text-amber ring-1 ring-amber/20 lg:hidden">
+            ◈
+          </span>
           <div className="min-w-0">
-            <div className="truncate font-display text-[15px] font-semibold tracking-tight text-stone-50">
-              {title}
-            </div>
-            <div className="hidden truncate font-mono text-[10px] text-mut sm:block">
-              {breadcrumb}
-            </div>
+            <div className="truncate font-display text-[15px] font-semibold text-stone-50">{title}</div>
+            <div className="hidden truncate font-mono text-[10px] text-mut sm:block">{breadcrumb}</div>
           </div>
-          <div className="ml-auto flex items-center gap-2">{action}</div>
+          <div className="ml-auto flex shrink-0 items-center gap-2">{action}</div>
         </header>
 
-        <main key={pathname} className="page-enter flex-1 p-4 md:p-6">
-          <div className="mx-auto w-full max-w-[1200px]">{children}</div>
+        <nav aria-label="Main navigation" className="nav-scroll sticky top-16 z-10 flex gap-1 overflow-x-auto border-b border-edge/70 bg-panel/95 px-3 py-2 backdrop-blur-xl lg:hidden">
+          {NAV.map(({ to, label, Icon }) => {
+            const active = pathname === to;
+            return (
+              <Link
+                key={to}
+                to={to}
+                preload="intent"
+                aria-current={active ? "page" : undefined}
+                className={[
+                  "flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[11px] transition-colors",
+                  active ? "bg-cyan/10 text-cyan" : "text-mut hover:bg-raise hover:text-stone-100",
+                ].join(" ")}
+              >
+                <Icon className="size-3.5" strokeWidth={1.8} />
+                {label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <main className="page-enter flex-1 p-4 md:p-6">
+          <div className="mx-auto w-full max-w-[1320px]">{children}</div>
         </main>
       </div>
     </div>

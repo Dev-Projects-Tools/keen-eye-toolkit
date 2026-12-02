@@ -318,3 +318,29 @@
   &:hover { transform: translateY(-2px); }
   &:hover::before { opacity: 1; }
 }
+
+.landing-hero-overlay {
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, var(--ink) 0%, color-mix(in srgb, var(--ink) 93%, transparent) 25%, color-mix(in srgb, var(--ink) 66%, transparent) 62%, color-mix(in srgb, var(--ink) 20%, transparent) 100%),
+    linear-gradient(0deg, var(--ink) 0%, color-mix(in srgb, var(--ink) 15%, transparent) 42%, transparent 100%);
+}
+
+.nav-scroll {
+  scrollbar-width: none;
+}
+
+.nav-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

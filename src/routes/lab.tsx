@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useRef, useState, type MouseEvent } from "react";
 import { toast } from "sonner";
-import { ShieldOff, Palette, SplitSquareHorizontal, Fingerprint } from "lucide-react";
+import { ShieldOff, Palette, SplitSquareHorizontal, Fingerprint, Ruler, BarChart3, Focus } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { downloadBlob, stamp } from "@/lib/download";
@@ -26,6 +26,9 @@ const TOOLS = [
   { id: "scrub", name: "Metadata scrubber", sub: "Strip GPS & camera data", Icon: ShieldOff },
   { id: "palette", name: "Palette extractor", sub: "Dominant colours + hex", Icon: Palette },
   { id: "compare", name: "Compare", sub: "Before / after slider", Icon: SplitSquareHorizontal },
+  { id: "profile", name: "Image profile", sub: "Size, ratio, print", Icon: Ruler },
+  { id: "light", name: "Light profile", sub: "Exposure histogram", Icon: BarChart3 },
+  { id: "edges", name: "Edge map", sub: "Detail & focus clues", Icon: Focus },
 ] as const;
 type ToolId = (typeof TOOLS)[number]["id"];
 
@@ -217,6 +220,249 @@ function Compare() {
   );
 }
 
+type ProfileData = {
+  name: string;
+  width: number;
+  height: number;
+  bytes: number;
+  type: string;
+  ratio: string;
+};
+
+function aspectRatioLabel(width: number, height: number) {
+  const ratio = width / height;
+  const common = [
+    { value: 1, label: "1:1" },
+    { value: 4 / 3, label: "4:3" },
+    { value: 3 / 2, label: "3:2" },
+    { value: 16 / 9, label: "16:9" },
+    { value: 9 / 16, label: "9:16" },
+  ];
+  const match = common.find((item) => Math.abs(ratio - item.value) < 0.02);
+  if (match) return match.label;
+  let a = width;
+  let b = height;
+  while (b !== 0) {
+    const remainder = a % b;
+    a = b;
+    b = remainder;
+  }
+  const divisor = Math.max(a, 1);
+  return `${Math.round(width / divisor)}:${Math.round(height / divisor)}`;
+}
+
+function ImageProfile() {
+  const [profile, setProfile] = useState<ProfileData | null>(null);
+  async function run(file: File) {
+    const image = await loadImg(file);
+    setProfile({
+      name: file.name,
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+      bytes: file.size,
+      type: file.type || "Unknown format",
+      ratio: aspectRatioLabel(image.naturalWidth, image.naturalHeight),
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-[13px] text-stone-400">Read the source dimensions and file details, with print-size estimates at two common resolutions.</p>
+      {!profile ? (
+        <Drop label="DROP IMAGE TO PROFILE" onFile={(file) => void run(file)} />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-edge pb-3">
+            <div className="min-w-0">
+              <div className="truncate font-display text-[15px] font-semibold text-stone-100">{profile.name}</div>
+              <div className="mt-1 font-mono text-[10px] text-mut">{profile.type} · {(profile.bytes / 1024).toFixed(1)} KB</div>
+            </div>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setProfile(null)} className="font-mono text-[10px] text-mut hover:text-cyan">Reset</Button>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              { label: "Pixel dimensions", value: `${profile.width.toLocaleString()} × ${profile.height.toLocaleString()}` },
+              { label: "Megapixels", value: `${((profile.width * profile.height) / 1_000_000).toFixed(2)} MP` },
+              { label: "Aspect ratio", value: profile.ratio },
+              { label: "At 300 dpi", value: `${(profile.width / 300).toFixed(1)} × ${(profile.height / 300).toFixed(1)} in` },
+              { label: "At 150 dpi", value: `${(profile.width / 150).toFixed(1)} × ${(profile.height / 150).toFixed(1)} in` },
+              { label: "Source file", value: `${(profile.bytes / (1024 * 1024)).toFixed(2)} MB` },
+            ].map((item) => (
+              <div key={item.label} className="rounded-lg border border-edge bg-raise/60 p-3">
+                <div className="font-mono text-[9px] uppercase text-mut">{item.label}</div>
+                <div className="mt-1.5 font-display text-[16px] font-medium text-stone-100">{item.value}</div>
+              </div>
+            ))}
+          </div>
+          <p className="font-mono text-[10px] text-mut">Print sizes are estimates; actual quality depends on the source and viewing distance.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+type LightReport = { histogram: number[]; average: number; shadows: number; highlights: number };
+
+function LightProfile() {
+  const [report, setReport] = useState<LightReport | null>(null);
+  async function run(file: File) {
+    const canvas = toCanvas(await loadImg(file), 420);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("This browser could not read image brightness");
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const histogram = Array.from({ length: 32 }, () => 0);
+    let total = 0;
+    let luminanceSum = 0;
+    let shadowCount = 0;
+    let highlightCount = 0;
+    for (let index = 0; index < pixels.length; index += 4) {
+      const red = pixels[index] ?? 0;
+      const green = pixels[index + 1] ?? 0;
+      const blue = pixels[index + 2] ?? 0;
+      const luminance = Math.round(red * 0.2126 + green * 0.7152 + blue * 0.0722);
+      const bin = Math.min(31, luminance >> 3);
+      histogram[bin] = (histogram[bin] ?? 0) + 1;
+      luminanceSum += luminance;
+      if (luminance <= 10) shadowCount++;
+      if (luminance >= 245) highlightCount++;
+      total++;
+    }
+    setReport({
+      histogram,
+      average: total > 0 ? luminanceSum / total : 0,
+      shadows: total > 0 ? (shadowCount / total) * 100 : 0,
+      highlights: total > 0 ? (highlightCount / total) * 100 : 0,
+    });
+  }
+  const peak = report ? Math.max(1, ...report.histogram) : 1;
+
+  return (
+    <div className="space-y-4">
+      <p className="text-[13px] text-stone-400">See how brightness is distributed across the frame. This is a visual aid, not a verdict on exposure or authenticity.</p>
+      {!report ? (
+        <Drop label="DROP IMAGE TO READ LIGHT" onFile={(file) => void run(file)} />
+      ) : (
+        <>
+          <div className="flex items-center justify-between gap-3 border-b border-edge pb-3">
+            <div className="font-mono text-[10px] text-mut">32-bin luminance distribution · sampled locally</div>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => downloadText(`bin,pixels\n${report.histogram.map((count, index) => `${index * 8}-${index * 8 + 7},${count}`).join("\n")}`, `lumen-light-profile-${stamp()}.csv`, "text/csv;charset=utf-8")}
+                className="font-mono text-[10px]"
+              >
+                Download CSV
+              </Button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setReport(null)} className="font-mono text-[10px] text-mut hover:text-cyan">Reset</Button>
+            </div>
+          </div>
+          <div role="img" aria-label="Luminance histogram from shadows on the left to highlights on the right" className="flex h-40 items-end gap-1 rounded-lg border border-edge bg-raise/45 px-3 pb-3 pt-5">
+            {report.histogram.map((count, index) => (
+              <span
+                key={index}
+                className="min-w-0 flex-1 rounded-t-sm bg-gradient-to-t from-cyan/70 to-amber/80"
+                style={{ height: `${Math.max(3, (count / peak) * 100)}%` }}
+              />
+            ))}
+          </div>
+          <div className="flex justify-between font-mono text-[9px] uppercase text-mut"><span>Shadows</span><span>Midtones</span><span>Highlights</span></div>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {[
+              { label: "Average luminance", value: `${report.average.toFixed(1)} / 255` },
+              { label: "Very dark pixels", value: `${report.shadows.toFixed(1)}%` },
+              { label: "Very bright pixels", value: `${report.highlights.toFixed(1)}%` },
+            ].map((item) => (
+              <div key={item.label} className="rounded-lg border border-edge bg-raise/60 p-3">
+                <div className="font-mono text-[9px] uppercase text-mut">{item.label}</div>
+                <div className="mt-1.5 font-display text-lg font-medium text-stone-100">{item.value}</div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+type EdgeReport = { original: string; map: string; score: number };
+
+function EdgeMap() {
+  const [report, setReport] = useState<EdgeReport | null>(null);
+  async function run(file: File) {
+    const canvas = toCanvas(await loadImg(file), 360);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("This browser could not inspect image detail");
+    const source = context.getImageData(0, 0, canvas.width, canvas.height);
+    const width = canvas.width;
+    const height = canvas.height;
+    const gray = new Float32Array(width * height);
+    for (let index = 0; index < source.data.length; index += 4) {
+      const red = source.data[index] ?? 0;
+      const green = source.data[index + 1] ?? 0;
+      const blue = source.data[index + 2] ?? 0;
+      gray[index / 4] = red * 0.2126 + green * 0.7152 + blue * 0.0722;
+    }
+    const edgeImage = context.createImageData(width, height);
+    let absoluteTotal = 0;
+    let squareTotal = 0;
+    let count = 0;
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        const position = y * width + x;
+        const center = gray[position] ?? 0;
+        const response = 4 * center -
+          (gray[position - 1] ?? 0) -
+          (gray[position + 1] ?? 0) -
+          (gray[position - width] ?? 0) -
+          (gray[position + width] ?? 0);
+        const magnitude = Math.abs(response);
+        const pixelIndex = position * 4;
+        const visible = Math.min(255, Math.round(magnitude * 3));
+        edgeImage.data[pixelIndex] = visible;
+        edgeImage.data[pixelIndex + 1] = visible;
+        edgeImage.data[pixelIndex + 2] = visible;
+        edgeImage.data[pixelIndex + 3] = 255;
+        absoluteTotal += magnitude;
+        squareTotal += response * response;
+        count++;
+      }
+    }
+    context.putImageData(edgeImage, 0, 0);
+    const average = count > 0 ? absoluteTotal / count : 0;
+    const variance = count > 0 ? squareTotal / count - Math.pow((average * count) / count, 2) : 0;
+    setReport({ original: await fileToDataUrl(file, 360, 0.9), map: canvas.toDataURL("image/png"), score: Math.sqrt(Math.max(0, variance)) });
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-[13px] text-stone-400">A local edge map emphasizes boundaries and fine detail. Texture, noise, and compression can also affect the result.</p>
+      {!report ? (
+        <Drop label="DROP IMAGE TO MAP EDGES" onFile={(file) => void run(file)} />
+      ) : (
+        <>
+          <div className="grid gap-3 md:grid-cols-2">
+            <figure className="min-w-0 space-y-2">
+              <img src={report.original} alt="Source image" className="max-h-[420px] w-full rounded-lg border border-edge object-contain" />
+              <figcaption className="font-mono text-[9px] uppercase text-mut">Source image</figcaption>
+            </figure>
+            <figure className="min-w-0 space-y-2">
+              <img src={report.map} alt="Grayscale edge response map" className="max-h-[420px] w-full rounded-lg border border-cyan/30 bg-raise object-contain" />
+              <figcaption className="font-mono text-[9px] uppercase text-cyan">Edge response map</figcaption>
+            </figure>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-edge pt-3">
+            <div><span className="font-mono text-[9px] uppercase text-mut">Relative detail response</span><div className="mt-1 font-display text-xl text-stone-100">{report.score.toFixed(2)}</div></div>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setReport(null)} className="font-mono text-[10px] text-mut hover:text-cyan">Reset</Button>
+          </div>
+          <p className="font-mono text-[10px] leading-relaxed text-mut">Compare like-sized images only. This measurement is a clue for review, not proof of focus, editing, or image quality.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function LabPage() {
   const [tool, setTool] = useState<ToolId>("ela");
   const cur = TOOLS.find((t) => t.id === tool);
@@ -228,25 +474,28 @@ function LabPage() {
           <h1 className="font-display text-3xl font-bold tracking-tight text-stone-50">
             Forensic <span className="shimmer-text">Lab</span>
           </h1>
-          <p className="mt-1 font-mono text-[11px] text-mut">instant tools · run entirely in your browser · zero AI cost</p>
+          <p className="mt-1 font-mono text-[11px] text-mut">7 local checks · your selected image stays on this device</p>
         </div>
-        <div role="group" aria-label="Forensic tools" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div role="group" aria-label="Forensic tools" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-7">
           {TOOLS.map(({ id, name, sub, Icon }, i) => (
             <Button type="button" aria-pressed={tool === id} key={id} onMouseMove={track} onClick={() => setTool(id)} variant="outline"
-              className={`spot-card h-auto min-w-0 animate-rise flex-col items-start whitespace-normal rounded-xl border bg-panel p-4 text-left ${tool === id ? "border-cyan/50 ring-1 ring-cyan/30" : "border-edge"}`}
+              className={`spot-card h-auto min-h-[104px] min-w-0 animate-rise flex-col items-start whitespace-normal rounded-lg border bg-panel p-3 text-left sm:p-4 ${tool === id ? "border-cyan/50 ring-1 ring-cyan/30" : "border-edge"}`}
               style={{ animationDelay: `${i * 70}ms` }}>
               <Icon className={`size-5 ${tool === id ? "text-cyan" : "text-amber"}`} strokeWidth={1.75} />
-              <div className="mt-3 font-display text-[14px] font-semibold text-stone-100">{name}</div>
-              <div className="font-mono text-[10px] text-mut">{sub}</div>
+              <div className="mt-2 font-display text-[12px] font-semibold leading-tight text-stone-100 sm:text-[13px]">{name}</div>
+              <div className="mt-1 font-mono text-[9px] leading-tight text-mut">{sub}</div>
             </Button>
           ))}
         </div>
-        <div key={tool} className="page-enter rounded-2xl border border-edge bg-panel/80 p-5 backdrop-blur">
+        <div key={tool} className="page-enter rounded-xl border border-edge bg-panel/85 p-4 backdrop-blur sm:p-5">
           <div className="mb-3 font-mono text-[11px] uppercase tracking-wide text-cyan">{cur.name}</div>
           {tool === "ela" && <Ela />}
           {tool === "scrub" && <Scrub />}
           {tool === "palette" && <PaletteTool />}
           {tool === "compare" && <Compare />}
+          {tool === "profile" && <ImageProfile />}
+          {tool === "light" && <LightProfile />}
+          {tool === "edges" && <EdgeMap />}
         </div>
       </div>
     </AppShell>
