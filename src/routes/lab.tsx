@@ -4,8 +4,8 @@ import { toast } from "sonner";
 import { ShieldOff, Palette, SplitSquareHorizontal, Fingerprint, Ruler, BarChart3, Focus } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { downloadBlob, stamp } from "@/lib/download";
-import { isImage } from "@/lib/images";
+import { downloadBlob, downloadText, stamp } from "@/lib/download";
+import { fileToDataUrl, isImage } from "@/lib/images";
 
 export const Route = createFileRoute("/lab")({
   head: () => ({
